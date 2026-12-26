@@ -145,6 +145,53 @@
     }; let t; ib.addEventListener('input', () => { clearTimeout(t); t = setTimeout(run, 120); });
   }
 
+  /* ---- групи подарунків: речі показуємо, коли групу відкрили */
+  $$('details.grp').forEach(d => d.addEventListener('toggle', async () => {
+    const out = $('.items', d); if (!d.open || out.firstChild) return;
+    await Promise.all([load('index'), load('gifts')]);
+    const ids = W.gifts[d.dataset.g].split('|').flatMap(g => { const [m, l] = g.split(':'); return l.split(' ').map(p => m + ':' + p); });
+    out.innerHTML = ids.map(i => W.items.get(i)).filter(Boolean).sort((a, b) => name(a).localeCompare(name(b), 'uk')).map(q => `<a class="it" href="${url(q.id)}">${icon(q.id, 20)}<span>${esc(name(q))}</span></a>`).join('');
+  }));
+
+  /* ---- мапа Целестії: тягнути, збільшувати; портрети розсуваються, а крапка лишається там, де НПС стоїть */
+  $$('.cmap').forEach(m => {
+    const box = $('.in', m), W0 = +m.dataset.w, [ox, oz] = m.dataset.o.split(',').map(Number), pins = $$('.pin', m).map(e => ({ e, b: $('b', e), x: +e.dataset.x + .5 - ox, z: +e.dataset.z + .5 - oz }));
+    let k = 1, tx = 0, ty = 0, view = m.dataset.view.split(',').map(Number), live = false;
+    const R = 34, unit = () => box.offsetWidth / W0;                                  // пікселів на блок при k = 1
+    const draw = () => {
+      const w = box.offsetWidth * k, h = box.offsetHeight * k, cw = m.clientWidth, ch = m.clientHeight, lim = (t, s, c) => s < c ? (c - s) / 2 : Math.min(c * .3, Math.max(c * .7 - s, t));
+      tx = lim(tx, w, cw); ty = lim(ty, h, ch);
+      box.style.transform = `translate(${tx}px,${ty}px) scale(${k})`; box.style.setProperty('--k', k); m.classList.toggle('near', unit() * k > 6);
+      const s = unit() * k, P = pins.map(p => ({ X: p.x * s, Y: p.z * s, dx: 0, dy: 0 }));
+      for (let n = 0; n < 60; n++) for (let i = 0; i < P.length; i++) for (let j = 0; j < i; j++) {
+        const a = P[i], b = P[j]; let ux = a.X + a.dx - b.X - b.dx, uy = a.Y + a.dy - b.Y - b.dy, d = Math.hypot(ux, uy); if (d >= R) continue;
+        if (d < .1) { ux = Math.cos(i); uy = Math.sin(i); d = 1; } const f = (R - Math.min(d, R)) / 2 / d; a.dx += ux * f; a.dy += uy * f; b.dx -= ux * f; b.dy -= uy * f;
+      }
+      P.forEach((p, i) => { const l = Math.hypot(p.dx, p.dy), st = pins[i].e.style; st.setProperty('--dx', p.dx.toFixed(1) + 'px'); st.setProperty('--dy', p.dy.toFixed(1) + 'px'); st.setProperty('--l', (l > 5 ? l : 0).toFixed(1) + 'px'); st.setProperty('--r', Math.atan2(p.dy, p.dx).toFixed(3) + 'rad'); });
+    };
+    const zoom = (f, x = m.clientWidth / 2, y = m.clientHeight / 2) => { const n = Math.min(24, Math.max(1, k * f)); tx = x - (x - tx) * n / k; ty = y - (y - ty) * n / k; k = n; draw(); };
+    const go = ([x, z, span]) => { view = [x, z, span]; k = Math.min(24, Math.max(1, m.clientWidth / unit() / span)); tx = m.clientWidth / 2 - (x + .5 - ox) * unit() * k; ty = m.clientHeight / 2 - (z + .5 - oz) * unit() * k; draw(); };
+    m.addEventListener('click', e => { const b = e.target.closest('[data-zoom]'); if (b) zoom(+b.dataset.zoom); });
+    m.addEventListener('wheel', e => { if (!live && !e.ctrlKey) return; e.preventDefault(); const r = m.getBoundingClientRect(); zoom(e.deltaY < 0 ? 1.25 : .8, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+    const on = new Map(); let moved = 0;
+    m.addEventListener('pointerdown', e => { if (e.target.closest('button') || e.button) return; on.set(e.pointerId, [e.clientX, e.clientY]); moved = 0; live = true; });
+    addEventListener('pointermove', e => {
+      const p = on.get(e.pointerId); if (!p) return; const q = [e.clientX, e.clientY], r = m.getBoundingClientRect();
+      if (on.size === 2) { const o = [...on].find(([i]) => i !== e.pointerId)[1], d = Math.hypot(p[0] - o[0], p[1] - o[1]); if (d > 1) zoom(Math.hypot(q[0] - o[0], q[1] - o[1]) / d, (q[0] + o[0]) / 2 - r.left, (q[1] + o[1]) / 2 - r.top); moved = 9; }
+      else { tx += q[0] - p[0]; ty += q[1] - p[1]; moved += Math.abs(q[0] - p[0]) + Math.abs(q[1] - p[1]); draw(); }
+      on.set(e.pointerId, q);
+    });
+    ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, e => on.delete(e.pointerId)));
+    m.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !on.size) live = false; });
+    m.addEventListener('click', e => { if (moved > 6) e.preventDefault(); }, true); m.addEventListener('dragstart', e => e.preventDefault());
+    $$('[data-go]').forEach(b => b.addEventListener('click', () => {
+      const [x, z] = b.dataset.go.split(',').map(Number); go([x, z, 60]); m.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      pins.forEach(p => p.e.classList.toggle('on', +p.e.dataset.x === x && +p.e.dataset.z === z));
+    }));
+    if (!m.classList.contains('sm') && m.clientWidth < view[2] * 3) view = [4, -6, m.clientWidth / 3.4];   // телефон: спершу площа, а не все місто
+    m.classList.add('js'); go(view); new ResizeObserver(() => go(view)).observe(m);
+  });
+
   /* ---- зоряний пил: повільний, один шар, без нього, якщо людина просила менше руху */
   const c = $('#stars');
   if (c) {
