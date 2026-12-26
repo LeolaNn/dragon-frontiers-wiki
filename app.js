@@ -183,7 +183,7 @@
     });
     ['pointerup', 'pointercancel'].forEach(t => addEventListener(t, e => on.delete(e.pointerId)));
     m.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !on.size) live = false; });
-    m.addEventListener('click', e => { if (moved > 6) e.preventDefault(); }, true); m.addEventListener('dragstart', e => e.preventDefault());
+    m.addEventListener('click', e => { if (moved > 6 && e.detail) e.preventDefault(); moved = 0; }, true); m.addEventListener('dragstart', e => e.preventDefault());
     $$('[data-go]').forEach(b => b.addEventListener('click', () => {
       const [x, z] = b.dataset.go.split(',').map(Number); go([x, z, 60]); m.scrollIntoView({ block: 'center', behavior: 'smooth' });
       pins.forEach(p => p.e.classList.toggle('on', +p.e.dataset.x === x && +p.e.dataset.z === z));
